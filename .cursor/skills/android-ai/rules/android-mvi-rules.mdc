@@ -1,0 +1,149 @@
+# Android MVI 架构规范
+
+## 概述
+
+MVI (Model-View-Intent) 是一种单向数据流架构模式，确保 UI 状态的可预测性和可测试性。
+
+## 数据流
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                        UI Layer                          │
+│  ┌─────────────┐    ┌─────────────┐    ┌───────────┐    │
+│  │    View    │───▶│   Intent   │───▶│   Model   │    │
+│  │  (Compose) │◀───│   (Action) │◀───│(ViewModel)│    │
+│  └─────────────┘    └─────────────┘    └───────────┘    │
+│        │                                       │         │
+│        │ State                                 │         │
+│        ▼                                       ▼         │
+│  ┌─────────────────────────────────────────────────┐     │
+│  │                   StateFlow                      │     │
+│  └─────────────────────────────────────────────────┘     │
+└─────────────────────────────────────────────────────────┘
+```
+
+## 核心组件
+
+### 1. ViewState (状态)
+
+ViewState 是 UI 的唯一真相来源，必须是不可变的数据类。
+
+```kotlin
+@Stable
+data class HomeViewState(
+    val isLoading: Boolean = false,
+    val items: List<Item> = emptyList(),
+    val error: String? = null,
+    val selectedFilter: Filter = Filter.All
+) {
+    // 派生状态使用 val，不存储可变状态
+    val isEmpty: Boolean get() = !isLoading && items.isEmpty()
+    val hasError: Boolean get() = error != null
+}
+```
+
+### 2. Intent (意图)
+
+Intent 代表用户想要执行的操作，使用 sealed class 定义。
+
+```kotlin
+sealed class HomeIntent {
+    object LoadItems : HomeIntent()
+    object RefreshItems : HomeIntent()
+    data class SelectFilter(val filter: Filter) : HomeIntent()
+    data class DeleteItem(val itemId: String) : HomeIntent()
+    data class NavigateToDetail(val itemId: String) : HomeIntent()
+}
+```
+
+### 3. ViewModel (处理逻辑)
+
+ViewModel 处理 Intent 并更新 State。
+
+```kotlin
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val getItemsUseCase: GetItemsUseCase
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(HomeViewState())
+    val state: StateFlow<HomeViewState> = _state.asStateFlow()
+
+    fun dispatch(intent: HomeIntent) {
+        when (intent) {
+            is HomeIntent.LoadItems -> loadItems()
+            is HomeIntent.RefreshItems -> refreshItems()
+            is HomeIntent.SelectFilter -> selectFilter(intent.filter)
+            is HomeIntent.DeleteItem -> deleteItem(intent.itemId)
+        }
+    }
+
+    private fun loadItems() {
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true, error = null) }
+            try {
+                val items = getItemsUseCase()
+                _state.update { it.copy(items = items, isLoading = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message, isLoading = false) }
+            }
+        }
+    }
+}
+```
+
+### 4. View (Compose UI)
+
+UI 层负责渲染状态和发送 Intent。
+
+```kotlin
+@Composable
+fun HomeScreen(
+    viewModel: HomeViewModel = hiltViewModel()
+) {
+    val state by viewModel.state.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.dispatch(HomeIntent.LoadItems)
+    }
+
+    when {
+        state.isLoading -> LoadingIndicator()
+        state.hasError -> ErrorContent(message = state.error!!)
+        else -> ItemsList(items = state.items)
+    }
+}
+```
+
+## Side Effect (副作用)
+
+用于处理一次性事件，如导航、Toast 等。
+
+```kotlin
+sealed class HomeEffect {
+    data class ShowToast(val message: String) : HomeEffect()
+    data class NavigateToDetail(val itemId: String) : HomeEffect()
+}
+
+// 在 ViewModel 中
+private val _effect = MutableSharedFlow<HomeEffect>()
+val effect: SharedFlow<HomeEffect> = _effect.asSharedFlow()
+
+// 在 Compose 中收集
+LaunchedEffect(Unit) {
+    viewModel.effect.collect { effect ->
+        when (effect) {
+            is HomeEffect.ShowToast -> showToast(effect.message)
+            is HomeEffect.NavigateToDetail -> navigateToDetail(effect.itemId)
+        }
+    }
+}
+```
+
+## 最佳实践
+
+1. **单一状态来源**: 所有 UI 状态都存储在 ViewState 中
+2. **不可变状态**: 使用 data class 和 copy()
+3. **单向数据流**: Intent → ViewModel → State → UI
+4. **派生状态**: 使用 getter 而非额外变量
+5. **测试友好**: ViewModel 可以单独测试

@@ -1,0 +1,156 @@
+# Android 编码规范
+
+## 文件命名规范
+
+| 类型 | 规则 | 示例 |
+|------|------|------|
+| Activity | `XxxActivity.kt` | `MainActivity.kt` |
+| Fragment | `XxxFragment.kt` | `HomeFragment.kt` |
+| ViewModel | `XxxViewModel.kt` | `HomeViewModel.kt` |
+| Composable Screen | `XxxScreen.kt` | `HomeScreen.kt` |
+| Composable Component | `XxxComponent.kt` | `UserAvatar.kt` |
+| State | `XxxViewState.kt` | `HomeViewState.kt` |
+| Intent | `XxxIntent.kt` | `HomeIntent.kt` |
+| UseCase | `XxxUseCase.kt` | `GetUserUseCase.kt` |
+| Repository | `XxxRepository.kt` | `UserRepository.kt` |
+| API Service | `XxxApiService.kt` | `UserApiService.kt` |
+
+## 变量命名规范
+
+- 常规变量: `camelCase`
+- 常量: `UPPER_SNAKE_CASE`
+- Compose State: `xxxState` / `xxxStateFlow`
+- ViewModel 中的 Intent 处理: `handleXxxIntent()` / `dispatchXxx()`
+
+## 代码格式
+
+### 缩进和长度
+
+- 使用 4 空格缩进
+- 最大行长度: 120 字符
+- 函数最大行数: 50 行
+- 类最大行数: 300 行
+
+### 导入顺序
+
+```kotlin
+// 1. Android 框架
+import android.os.Bundle
+
+// 2. Kotlin 标准库
+import kotlinx.coroutines.flow.collectLatest
+
+// 3. Jetpack
+import androidx.lifecycle.ViewModel
+
+// 4. 第三方库
+import dagger.hilt.android.lifecycle.HiltViewModel
+
+// 5. 项目内部
+import com.company.app.core.common.formatDate
+```
+
+### 注解使用
+
+- `@Stable`: 用于 Compose State 数据类
+- `@HiltViewModel`: 用于 ViewModel 类
+- `@Inject`: 用于构造函数
+- `@Composable`: 用于 Composable 函数
+
+## Compose 最佳实践
+
+### 状态管理
+
+```kotlin
+// ✅ 推荐：状态提升
+@Composable
+fun UserAvatar(
+    user: User,
+    modifier: Modifier = Modifier
+) {
+    Image(
+        painter = rememberImagePainter(user.avatarUrl),
+        contentDescription = user.name,
+        modifier = modifier
+    )
+}
+
+// ✅ 推荐：使用 remember 保存可组合状态
+@Composable
+fun Counter() {
+    var count by remember { mutableIntStateOf(0) }
+    Text("Count: $count")
+}
+
+// ✅ 推荐：使用 rememberSaveable 保存跨配置变更的状态
+@Composable
+fun UserInput() {
+    var text by rememberSaveable { mutableStateOf("") }
+    TextField(value = text, onValueChange = { text = it })
+}
+
+// ❌ 避免：在 Composable 中直接调用 suspend 函数
+@Composable
+fun BadExample() {
+    val data = viewModel.fetchData() // 错误！
+}
+```
+
+### 性能优化
+
+```kotlin
+// ✅ 推荐：使用 derivedStateOf 优化重计算
+@Composable
+fun TodoList(todos: List<Todo>) {
+    val todoTasks by remember(todos) {
+        derivedStateOf { todos.filter { it.isTask } }
+    }
+}
+
+// ✅ 推荐：使用 key 参数优化列表
+LazyColumn {
+    items(
+        items = items,
+        key = { it.id }
+    ) { item ->
+        ItemRow(item = item)
+    }
+}
+```
+
+## 目录结构规范
+
+### 按功能划分包
+
+```
+com.company.app.feature.home
+├── presentation/
+│   ├── HomeScreen.kt
+│   ├── HomeViewModel.kt
+│   ├── HomeViewState.kt
+│   └── HomeIntent.kt
+├── domain/
+│   ├── HomeModel.kt
+│   ├── HomeRepository.kt
+│   └── HomeUseCase.kt
+└── data/
+    ├── HomeRepositoryImpl.kt
+    └── HomeApiService.kt
+```
+
+### 模块划分
+
+```
+app/
+├── core/                      # 核心模块
+│   ├── common/              # 通用工具类
+│   ├── design-system/       # UI 设计系统
+│   ├── navigation/          # 导航组件
+│   ├── network/             # 网络通用配置
+│   └── di/                  # 依赖注入模块
+├── features/                 # 功能模块
+│   ├── home/
+│   ├── profile/
+│   └── settings/
+└── app/                     # 应用入口
+```

@@ -1,0 +1,323 @@
+# Android 项目模块结构规范
+
+## 1. 总体结构
+
+```
+project/
+├── app/                        # 应用壳工程
+│   ├── build.gradle.kts
+│   ├── src/main/
+│   │   ├── AndroidManifest.xml
+│   │   └── java/com/company/app/
+│   │       └── App.kt          # Application 类
+│   └── proguard-rules.pro
+├── core/                       # 核心公共库（基础层）
+│   ├── core-common/           # 通用工具类
+│   ├── core-network/          # 网络封装
+│   ├── core-database/         # 数据库封装
+│   ├── core-design-system/    # UI 设计系统
+│   ├── core-log/              # 日志模块
+│   └── core-tracker/          # 埋点模块
+├── features/                  # 业务模块
+│   ├── feature-home/         # 首页
+│   ├── feature-quotes/        # 行情
+│   ├── feature-trade/        # 交易
+│   └── feature-assets/       # 资产
+└── build.gradle.kts           # 根构建脚本
+```
+
+## 2. 依赖规则
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                        app (壳工程)                       │
+│   依赖所有 feature 模块                                    │
+└─────────────────────────┬───────────────────────────────┘
+                          │
+        ┌─────────────────┼─────────────────┐
+        ▼                 ▼                 ▼
+┌───────────────┐ ┌───────────────┐ ┌───────────────┐
+│ feature-home  │ │ feature-quotes│ │ feature-trade │
+│   (首页)      │ │   (行情)      │ │   (交易)      │
+└───────┬───────┘ └───────┬───────┘ └───────┬───────┘
+        │                 │                 │
+        └─────────────────┼─────────────────┘
+                          ▼
+              ┌───────────────────────┐
+              │       core/            │
+              │   (核心公共库)          │
+              └───────────────────────┘
+```
+
+### 依赖规则详解
+
+1. **app → features**: 应用模块依赖所有业务模块
+2. **features → core**: 业务模块可以依赖核心库
+3. **core → features**: 禁止！核心库不能依赖业务模块
+4. **feature ↔ feature**: 禁止直接依赖！通过接口通信
+
+## 3. Feature 模块结构
+
+每个 Feature 模块内部采用 MVI + Clean Architecture：
+
+```
+feature-home/
+├── build.gradle.kts
+└── src/main/
+    └── java/com/company/app/feature/home/
+        ├── presentation/          # UI 层
+        │   ├── screen/           # Compose 页面
+        │   ├── viewmodel/       # ViewModel
+        │   ├── state/           # ViewState
+        │   └── intent/          # Intent
+        ├── domain/               # 业务层
+        │   ├── model/           # 领域模型
+        │   ├── repository/      # 仓库接口
+        │   └── usecase/        # 用例
+        └── data/                # 数据层
+            ├── repository/      # 仓库实现
+            ├── remote/         # 远程数据源
+            └── local/          # 本地数据源
+```
+
+## 4. Feature 间通信
+
+Feature 之间不能直接依赖，需要通过接口 + 路由实现解耦：
+
+### 4.1 定义接口（上游模块）
+
+```kotlin
+// feature-home/src/main/java/.../repository/HomeRepository.kt
+interface HomeRepository {
+    suspend fun getBannerList(): List<Banner>
+    suspend fun getRecommendList(): List<RecommendItem>
+}
+```
+
+### 4.2 实现接口（下游模块）
+
+```kotlin
+// feature-quotes/src/main/java/.../repository/impl/HomeRepositoryImpl.kt
+class HomeRepositoryImpl @Inject constructor(
+    private val apiService: HomeApiService
+) : HomeRepository {
+    
+    override suspend fun getBannerList(): List<Banner> = apiService.getBanners()
+    
+    override suspend fun getRecommendList(): List<RecommendItem> = apiService.getRecommends()
+}
+```
+
+### 4.3 通过 Navigation 路由通信
+
+```kotlin
+// 使用 Navigation 传递数据
+navController.navigate("quotes/detail/${itemId}")
+
+// 或者通过共享 ViewModel（同一 Navigation Graph 内）
+```
+
+### 4.4 通过事件总线通信
+
+```kotlin
+// 使用自定义事件总线
+EventBus.emit(HomeEvent.NavigateToTrade(itemId))
+
+// 接收方
+EventBus.observe<HomeEvent> { event ->
+    when (event) {
+        is HomeEvent.NavigateToTrade -> navigateToTrade(event.itemId)
+    }
+}
+```
+
+## 5. Core 模块结构
+
+### 5.1 core-common 通用模块
+
+```
+core-common/
+└── src/main/java/com/company/app/core/common/
+    ├── extension/             # 扩展函数
+    │   ├── ContextExtensions.kt
+    │   ├── ViewExtensions.kt
+    │   ├── StringExtensions.kt
+    │   └── CollectionExtensions.kt
+    ├── utils/                 # 工具类
+    │   ├── DateUtils.kt
+    │   ├── EncryptUtils.kt
+    │   └── FileUtils.kt
+    ├── constant/              # 常量
+    │   ├── AppConstants.kt
+    │   └── UrlConstants.kt
+    └── base/                  # 基类
+        ├── BaseViewModel.kt
+        └── BaseRepository.kt
+```
+
+### 5.2 core-network 网络模块
+
+```
+core-network/
+└── src/main/java/com/company/app/core/network/
+    ├── api/                    # API 定义
+    │   └── NetworkApi.kt
+    ├── config/                 # 网络配置
+    │   ├── OkHttpConfig.kt
+    │   └── RetrofitConfig.kt
+    ├── interceptor/           # 拦截器
+    │   ├── TokenInterceptor.kt
+    │   └── LogInterceptor.kt
+    ├── converter/             # 转换器
+    │   └── JsonConverter.kt
+    └── exception/             # 异常处理
+        └── NetworkException.kt
+```
+
+### 5.3 core-log 日志模块
+
+```
+core-log/
+└── src/main/java/com/company/app/core/log/
+    ├── LogCore.kt             # 日志核心接口
+    ├── LogCat.kt             # Android Log 实现
+    ├── LogFile.kt            # 文件日志实现
+    └── LogManager.kt         # 日志管理器
+```
+
+### 5.4 core-tracker 埋点模块
+
+```
+core-tracker/
+└── src/main/java/com/company/app/core/tracker/
+    ├── Tracker.kt             # 埋点接口
+    ├── TrackerImpl.kt        # 埋点实现
+    ├── EventBuilder.kt      # 事件构建器
+    └── Events.kt            # 预定义事件
+```
+
+## 6. build.gradle.kts 配置
+
+### 6.1 根 build.gradle.kts
+
+```kotlin
+// build.gradle.kts (root)
+plugins {
+    id("com.android.application") apply false
+    id("com.android.library") apply false
+    id("org.jetbrains.kotlin.android") apply false
+    id("com.google.dagger.hilt.android") apply false
+}
+
+tasks.register("clean", Delete::class) {
+    delete(rootProject.layout.buildDirectory)
+}
+```
+
+### 6.2 app/build.gradle.kts
+
+```kotlin
+// app/build.gradle.kts
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("com.google.dagger.hilt.android")
+    id("kotlin-kapt")
+}
+
+android {
+    namespace = "com.company.app"
+    compileSdk = 35
+    
+    defaultConfig {
+        applicationId = "com.company.app"
+        minSdk = 24
+        targetSdk = 35
+    }
+}
+
+dependencies {
+    // 依赖所有 Feature 模块
+    implementation(project(":feature:feature-home"))
+    implementation(project(":feature:feature-quotes"))
+    implementation(project(":feature:feature-trade"))
+    implementation(project(":feature:feature-assets"))
+    
+    // 依赖 Core 模块
+    implementation(project(":core:core-common"))
+    implementation(project(":core:core-network"))
+    implementation(project(":core:core-log"))
+    implementation(project(":core:core-tracker"))
+}
+```
+
+### 6.3 feature/build.gradle.kts
+
+```kotlin
+// feature-home/build.gradle.kts
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+    id("com.google.dagger.hilt.android")
+    id("kotlin-kapt")
+}
+
+android {
+    namespace = "com.company.app.feature.home"
+    compileSdk = 35
+}
+
+dependencies {
+    // 依赖 Core 模块
+    implementation(project(":core:core-common"))
+    implementation(project(":core:core-network"))
+    
+    // 依赖 Hilt
+    implementation("com.google.dagger:hilt-android")
+    kapt("com.google.dagger:hilt-compiler")
+}
+```
+
+### 6.4 core/build.gradle.kts
+
+```kotlin
+// core-core-common/build.gradle.kts
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.company.app.core.common"
+    compileSdk = 35
+}
+
+// Core 模块不依赖任何 Feature 模块！
+dependencies {
+    // 只依赖 AndroidX 和 Kotlin 标准库
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
+}
+```
+
+## 7. 模块命名规范
+
+| 模块 | 命名 | 目录 |
+|------|------|------|
+| 应用 | app | app/ |
+| 首页 | feature-home | feature/feature-home/ |
+| 行情 | feature-quotes | feature/feature-quotes/ |
+| 交易 | feature-trade | feature/feature-trade/ |
+| 资产 | feature-assets | feature/feature-assets/ |
+| 通用 | core-common | core/core-common/ |
+| 网络 | core-network | core/core-network/ |
+| 日志 | core-log | core/core-log/ |
+| 埋点 | core-tracker | core/core-tracker/ |
+| 设计系统 | core-design-system | core/core-design-system/ |
+
+## 8. 注意事项
+
+1. **循环依赖检查**: 确保 build.gradle.kts 中没有循环依赖
+2. **最小可见性**: 使用 `internal` 限制模块间可见的 API
+3. **接口先行**: Feature 间通信必须先定义接口
+4. **单一职责**: Core 模块只提供基础能力，不包含业务逻辑
