@@ -5,6 +5,7 @@ import org.gradle.kotlin.dsl.dependencies
 
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 extensions.configure<LibraryExtension> {
@@ -27,14 +28,6 @@ extensions.configure<LibraryExtension> {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    buildFeatures {
-        compose = true
-    }
-
-    composeOptions {
-        kotlinCompilerExtensionVersion = "2.0.21"
     }
 }
 
